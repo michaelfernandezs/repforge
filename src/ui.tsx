@@ -1,0 +1,21 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { NavLink, Route, Routes } from 'react-router-dom'
+import { DataContext, useDataProvider } from './useData'
+import Dashboard from './pages/Dashboard'
+import WorkoutPage from './pages/WorkoutPage'
+const RoutinesPage=lazy(()=>import('./pages/RoutinesPage'))
+const ProgressPage=lazy(()=>import('./pages/ProgressPage'))
+const SettingsPage=lazy(()=>import('./pages/SettingsPage'))
+
+const icons:Record<string,string>={Inicio:'M3 10l9-7 9 7v10H3z M9 20v-7h6v7',Entrenar:'M2 8h3v8H2z M19 8h3v8h-3z M5 10h14v4H5z',Rutinas:'M4 4h16v16H4z M8 9h8 M8 13h8 M8 17h5',Progreso:'M4 19V8 M10 19V4 M16 19v-7 M22 19V9',Ajustes:'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M12 8a4 4 0 100 8 4 4 0 000-8'}
+function Icon({name}:{name:string}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]}/></svg>}
+export default function App(){
+ const data=useDataProvider(),[online,setOnline]=useState(navigator.onLine),[offlineReady,setOfflineReady]=useState(!!navigator.serviceWorker?.controller),[waiting,setWaiting]=useState<ServiceWorker|null>(null)
+ const updateRequested=useRef(false)
+ const active=data.workouts.some(w=>w.status==='active')
+ useEffect(()=>{document.documentElement.classList.toggle('light',data.settings.theme==='light')},[data.settings.theme])
+ useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[])
+ useEffect(()=>{if(!('serviceWorker'in navigator)||import.meta.env.DEV)return;let registration:ServiceWorkerRegistration|undefined;navigator.serviceWorker.register('/sw.js').then(r=>{registration=r;setWaiting(r.waiting);void navigator.serviceWorker.ready.then(ready=>setOfflineReady(!!ready.active));r.addEventListener('updatefound',()=>{r.installing?.addEventListener('statechange',()=>{if(r.waiting)setWaiting(r.waiting)})})}).catch(()=>setOfflineReady(false));const controller=()=>{setOfflineReady(true);if(updateRequested.current&&!data.workouts.some(w=>w.status==='active'))window.location.reload()};navigator.serviceWorker.addEventListener('controllerchange',controller);return()=>{navigator.serviceWorker.removeEventListener('controllerchange',controller);void registration}},[active])
+ const nav=[['Inicio','/'],['Entrenar','/entrenar'],['Rutinas','/rutinas'],['Progreso','/progreso'],['Ajustes','/ajustes']]
+ return <DataContext.Provider value={data}><div className="app"><div className="shell"><header className="top"><div><div className="brand">Rep<span>Forge</span></div><div className="subtitle">Fuerza, sesión a sesión</div></div><span className="badge" title="Los datos se guardan en este dispositivo">{offlineReady?(online?'● Lista sin conexión':'● Sin conexión · lista'):(online?'● Preparando offline':'● Sin conexión')}</span></header>{data.pendingWrites>0&&<div className="small muted" role="status">Guardando {data.pendingWrites} cambio{data.pendingWrites===1?'':'s'}…</div>}{data.error&&<div role="alert" className="toast" onClick={()=>data.setError(null)}>{data.error} · Cerrar</div>}{waiting&&<div className="card row between"><span>Actualización lista{active?' · se aplicará al terminar':''}</span><button className="btn small" disabled={active} onClick={()=>{updateRequested.current=true;waiting.postMessage('SKIP_WAITING')}}>Actualizar</button></div>}{data.loading?<div className="empty">Cargando tus datos…</div>:<Suspense fallback={<div className="empty">Abriendo sección…</div>}><Routes><Route path="/" element={<Dashboard/>}/><Route path="/entrenar" element={<WorkoutPage/>}/><Route path="/rutinas" element={<RoutinesPage/>}/><Route path="/progreso" element={<ProgressPage/>}/><Route path="/ajustes" element={<SettingsPage/>}/></Routes></Suspense>}</div><nav className="bottom" aria-label="Navegación principal">{nav.map(([name,path])=><NavLink key={path} to={path} end={path==='/'} className={({isActive})=>isActive?'active':''}><Icon name={name}/><span>{name}</span></NavLink>)}</nav></div></DataContext.Provider>
+}
